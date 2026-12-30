@@ -42,9 +42,7 @@ body:before{
 @keyframes shine{0%{background-position:200% 0}100%{background-position:-200% 0}}
 @keyframes pulse{50%{text-shadow:0 0 35px #c084fc,0 0 70px #9333ea}}
 @keyframes appear{from{opacity:0;transform:translateY(15px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
-@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
 @keyframes glow{50%{box-shadow:0 0 35px #a855f755}}
-@keyframes dot{50%{opacity:.3}}
 header{
  position:sticky;top:0;z-index:5;padding:17px 5%;
  display:flex;justify-content:space-between;align-items:center;
@@ -113,7 +111,6 @@ button:hover{transform:translateY(-2px);box-shadow:0 0 20px #a855f777}
 .row input{flex:1;min-width:0}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px}
 .secondary{background:#21182d}
-.sound-on{color:#4ade80}
 #typing{font-size:11px;color:#b88add;min-height:18px}
 .login-logo{text-align:center;font-size:48px;font-weight:900;color:#d8a5ff;letter-spacing:8px;animation:pulse 3s infinite}
 footer{text-align:center;color:#685c77;font-size:10px;margin:24px}
@@ -132,7 +129,6 @@ footer{text-align:center;color:#685c77;font-size:10px;margin:24px}
  <div class="logo">DARK</div>
  <span>PRIVATE NETWORK | ELITE CHAT</span>
 </header>
-
 <main>
 <section class="panel" id="login">
  <div class="login-logo">DARK</div>
@@ -143,7 +139,6 @@ footer{text-align:center;color:#685c77;font-size:10px;margin:24px}
  <button class="wide" onclick="loginUser()">LOGIN | تسجيل الدخول</button>
  <div id="notice"></div>
 </section>
-
 <section id="chat" class="hidden">
  <div class="layout">
   <aside class="panel members">
@@ -164,7 +159,6 @@ footer{text-align:center;color:#685c77;font-size:10px;margin:24px}
    </div>
    <p class="hint">DARK PRIVATE MEMBERS</p>
   </aside>
-
   <section class="panel">
    <div class="chat-title">
     <h1>PRIVATE CHAT</h1>
@@ -187,15 +181,12 @@ footer{text-align:center;color:#685c77;font-size:10px;margin:24px}
 </section>
 </main>
 <footer>© DARK PRIVATE NETWORK</footer>
-
 <script>
 let token="",user="",lastId=0,soundEnabled=true,audioContext=null;
-
 async function api(path,options={}){
  options.headers={...(options.headers||{}),...(token?{"Authorization":"Bearer "+token}:{})};
  return fetch(path,options);
 }
-
 function playSound(){
  if(!soundEnabled)return;
  try{
@@ -214,15 +205,12 @@ function playSound(){
   osc.start();osc.stop(audioContext.currentTime+.2);
  }catch(e){}
 }
-
 function toggleSound(){
  soundEnabled=!soundEnabled;
  const b=document.getElementById("soundButton");
  b.textContent=soundEnabled?"🔔 الصوت: يعمل":"🔕 الصوت: مغلق";
- b.classList.toggle("sound-on",soundEnabled);
  if(soundEnabled)playSound();
 }
-
 async function loginUser(){
  const u=document.getElementById("username").value.trim().toUpperCase();
  const p=document.getElementById("password").value;
@@ -240,7 +228,6 @@ async function loginUser(){
   await refreshMembers();
  }catch(e){notice.textContent=e.message}
 }
-
 async function refresh(){
  if(!token)return;
  try{
@@ -273,7 +260,6 @@ async function refresh(){
   lastId=newest;
  }catch(e){}
 }
-
 async function refreshMembers(){
  if(!token)return;
  try{
@@ -289,7 +275,6 @@ async function refreshMembers(){
   });
  }catch(e){}
 }
-
 async function sendMessage(){
  const input=document.getElementById("message");
  const text=input.value.trim();
@@ -299,7 +284,6 @@ async function sendMessage(){
  if(!r.ok){alert("تعذر إرسال الرسالة");return}
  await refresh();
 }
-
 async function logout(){
  if(token){try{await api("/logout",{method:"POST"})}catch(e){}}
  token="";user="";lastId=0;
@@ -307,7 +291,6 @@ async function logout(){
  document.getElementById("login").classList.remove("hidden");
  document.getElementById("password").value="";
 }
-
 setInterval(refresh,1500);
 setInterval(refreshMembers,5000);
 </script>
@@ -345,7 +328,6 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             self.reply(200, PAGE, "text/html; charset=utf-8")
-
         elif self.path == "/messages":
             user = self.current_user()
             if not user:
@@ -354,7 +336,6 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 data = json.dumps(messages, ensure_ascii=False)
             self.reply(200, data)
-
         elif self.path == "/members":
             user = self.current_user()
             if not user:
@@ -366,14 +347,11 @@ class Handler(BaseHTTPRequestHandler):
                     s["user"] for s in sessions.values()
                     if now - s["last_seen"] < 20
                 }
-            result = {
-                "members": [
-                    {"user": name, "online": name in active}
-                    for name in ("DARK", "SHANX")
-                ]
-            }
+            result = {"members": [
+                {"user": name, "online": name in active}
+                for name in ("DARK", "SHANX")
+            ]}
             self.reply(200, json.dumps(result))
-
         else:
             self.reply(404, '{"error":"not found"}')
 
@@ -423,7 +401,6 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 sessions.pop(token, None)
             self.reply(200, '{"ok":true}')
-
         else:
             self.reply(404, '{"error":"not found"}')
 
