@@ -1,6 +1,7 @@
 
 import os
 import json
+import base64
 import hmac
 import secrets
 import threading
@@ -129,6 +130,7 @@ button:hover{transform:translateY(-2px);box-shadow:0 0 20px #a855f777}
 .msg b{display:block;color:#d5a8ff;margin-bottom:6px;font-size:12px}
 .msg p{margin:0;overflow-wrap:anywhere;line-height:1.6}
 .msg small{display:block;color:#9989a8;margin-top:7px;font-size:10px}
+.msg img{display:block;max-width:100%;max-height:320px;border-radius:10px;margin-top:8px;border:1px solid #a855f755;object-fit:contain}
 .row{display:flex;gap:8px}
 .row input{flex:1;min-width:0}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px}
@@ -210,6 +212,11 @@ footer{text-align:center;color:#685c77;font-size:10px;margin:24px}
     <button onclick="sendMessage()">إرسال</button>
    </div>
    <div class="actions">
+    <input id="imageFile" type="file" accept="image/png,image/jpeg,image/webp" hidden onchange="sendImage()">
+    <button class="secondary" onclick="document.getElementById('imageFile').click()">📷 إرسال صورة</button>
+    <span id="imageStatus" class="hint"></span>
+   </div>
+   <div class="actions">
     <button class="secondary" id="soundButton" onclick="toggleSound()">🔔 الصوت: يعمل</button>
     <button class="secondary" onclick="refresh()">↻ تحديث</button>
     <button onclick="logout()">LOGOUT | خروج</button>
@@ -287,11 +294,22 @@ async function refresh(){
    item.className="msg"+(m.user===user?" mine":"");
    const name=document.createElement("b");
    name.textContent=m.user;
-   const body=document.createElement("p");
-   body.textContent=m.text;
+   item.append(name);
+   if(m.text){
+    const body=document.createElement("p");
+    body.textContent=m.text;
+    item.append(body);
+   }
+   if(m.image){
+    const picture=document.createElement("img");
+    picture.src=m.image;
+    picture.alt="صورة مرسلة";
+    picture.loading="lazy";
+    item.append(picture);
+   }
    const time=document.createElement("small");
    time.textContent=m.time;
-   item.append(name,body,time);
+   item.append(time);
    box.appendChild(item);
    if(oldLast>0 && m.id>oldLast && m.user!==user)playSound();
   });
@@ -323,6 +341,41 @@ async function sendMessage(){
  if(!r.ok){alert("تعذر إرسال الرسالة");return}
  await refresh();
 }
+async function sendImage(){
+ const picker=document.getElementById("imageFile");
+ const status=document.getElementById("imageStatus");
+ const file=picker.files[0];
+ if(!file||!token)return;
+ if(!["image/png","image/jpeg","image/webp"].includes(file.type)){
+  alert("اختر صورة PNG أو JPG أو WEBP");
+  picker.value="";
+  return;
+ }
+ if(file.size>700*1024){
+  alert("حجم الصورة كبير. الحد الأقصى 700 كيلوبايت");
+  picker.value="";
+  return;
+ }
+ status.textContent="جاري إرسال الصورة...";
+ try{
+  const dataUrl=await new Promise((resolve,reject)=>{
+   const reader=new FileReader();
+   reader.onload=()=>resolve(reader.result);
+   reader.onerror=()=>reject(new Error("تعذرت قراءة الصورة"));
+   reader.readAsDataURL(file);
+  });
+  const r=await api("/send",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({image:dataUrl})});
+  if(!r.ok)throw new Error("تعذر إرسال الصورة");
+  await refresh();
+  status.textContent="تم إرسال الصورة";
+ }catch(e){
+  status.textContent="";
+  alert(e.message||"تعذر إرسال الصورة");
+ }finally{
+  picker.value="";
+  setTimeout(()=>{status.textContent=""},2500);
+ }
+}
 async function logout(){
  if(token){try{await api("/logout",{method:"POST"})}catch(e){}}
  token="";user="";lastId=0;
@@ -348,7 +401,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def body(self):
         size = int(self.headers.get("Content-Length", "0"))
-        if size > 5000:
+        if size > 1000000:
             raise ValueError("request too large")
         return json.loads(self.rfile.read(size) or b"{}")
 
@@ -417,17 +470,40 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/send":
             user = self.current_user()
             text = str(payload.get("text", "")).strip()
+            image_data = payload.get("image", "")
             if not user:
                 self.reply(401, '{"error":"unauthorized"}')
                 return
-            if not text:
+
+            safe_image = ""
+            if image_data:
+                if not isinstance(image_data, str):
+                    self.reply(400, '{"error":"invalid image"}')
+                    return
+                allowed_types = ("data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,")
+                if not image_data.startswith(allowed_types):
+                    self.reply(400, '{"error":"unsupported image type"}')
+                    return
+                try:
+                    encoded = image_data.split(",", 1)[1]
+                    decoded = base64.b64decode(encoded, validate=True)
+                    if len(decoded) > 700 * 1024:
+                        raise ValueError("image too large")
+                    safe_image = image_data
+                except Exception:
+                    self.reply(400, '{"error":"invalid or oversized image"}')
+                    return
+
+            if not text and not safe_image:
                 self.reply(400, '{"error":"empty message"}')
                 return
+
             with lock:
                 messages.append({
                     "id": next_message_id,
                     "user": user,
                     "text": text[:1000],
+                    "image": safe_image,
                     "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 })
                 next_message_id += 1
