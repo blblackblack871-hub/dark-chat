@@ -1,4 +1,3 @@
-
 import os
 import json
 import base64
@@ -21,6 +20,8 @@ messages = []
 sessions = {}
 lock = threading.Lock()
 next_message_id = 1
+announcement = ""
+maintenance = False
 
 PAGE = r"""<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -206,6 +207,18 @@ footer{text-align:center;color:#685c77;font-size:10px;margin:24px}
     <span id="welcome" class="hint"></span>
    </div>
    <div id="typing"></div>
+
+   <section id="adminPanel" class="panel hidden" style="margin:15px 0">
+    <h2 style="color:#d8a5ff;margin-top:0">👑 DARK ADMIN PANEL</h2>
+    <p id="adminStats" class="hint">جاري تحميل الإحصائيات...</p>
+    <input id="announcementInput" placeholder="اكتب إعلاناً يظهر للطرفين">
+    <div class="actions">
+     <button onclick="sendAnnouncement()">📢 إرسال الإعلان</button>
+     <button class="secondary" id="maintenanceButton" onclick="toggleMaintenance()">تشغيل الصيانة</button>
+    </div>
+   </section>
+
+   <div id="announcementBanner" class="panel hidden" style="margin:0 0 12px;border-color:#c084fc;color:#f0d9ff"></div>
    <div id="messages"></div>
    <div class="row">
     <input id="message" placeholder="اكتب رسالتك..." onkeydown="if(event.key==='Enter')sendMessage()">
@@ -229,10 +242,12 @@ footer{text-align:center;color:#685c77;font-size:10px;margin:24px}
 <footer>© DARK PRIVATE NETWORK</footer>
 <script>
 let token="",user="",lastId=0,soundEnabled=true,audioContext=null;
+
 async function api(path,options={}){
  options.headers={...(options.headers||{}),...(token?{"Authorization":"Bearer "+token}:{})};
  return fetch(path,options);
 }
+
 function playSound(){
  if(!soundEnabled)return;
  try{
@@ -251,12 +266,14 @@ function playSound(){
   osc.start();osc.stop(audioContext.currentTime+.2);
  }catch(e){}
 }
+
 function toggleSound(){
  soundEnabled=!soundEnabled;
  const b=document.getElementById("soundButton");
  b.textContent=soundEnabled?"🔔 الصوت: يعمل":"🔕 الصوت: مغلق";
  if(soundEnabled)playSound();
 }
+
 async function loginUser(){
  const u=document.getElementById("username").value.trim().toUpperCase();
  const p=document.getElementById("password").value;
@@ -272,8 +289,18 @@ async function loginUser(){
   notice.textContent="";
   await refresh();
   await refreshMembers();
+
+  if(user === "DARK"){
+   document.getElementById("adminPanel").classList.remove("hidden");
+   await refreshAdmin();
+  } else {
+   document.getElementById("adminPanel").classList.add("hidden");
+  }
+  await refreshAnnouncement();
+
  }catch(e){notice.textContent=e.message}
 }
+
 async function refresh(){
  if(!token)return;
  try{
@@ -317,6 +344,7 @@ async function refresh(){
   lastId=newest;
  }catch(e){}
 }
+
 async function refreshMembers(){
  if(!token)return;
  try{
@@ -332,30 +360,38 @@ async function refreshMembers(){
   });
  }catch(e){}
 }
+
 async function sendMessage(){
  const input=document.getElementById("message");
  const text=input.value.trim();
  if(!text||!token)return;
  input.value="";
  const r=await api("/send",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text})});
- if(!r.ok){alert("تعذر إرسال الرسالة");return}
+ if(!r.ok){
+  alert(r.status===503?"الموقع في وضع الصيانة":"تعذر إرسال الرسالة");
+  return;
+ }
  await refresh();
 }
+
 async function sendImage(){
  const picker=document.getElementById("imageFile");
  const status=document.getElementById("imageStatus");
  const file=picker.files[0];
  if(!file||!token)return;
+
  if(!["image/png","image/jpeg","image/webp"].includes(file.type)){
   alert("اختر صورة PNG أو JPG أو WEBP");
   picker.value="";
   return;
  }
+
  if(file.size>700*1024){
   alert("حجم الصورة كبير. الحد الأقصى 700 كيلوبايت");
   picker.value="";
   return;
  }
+
  status.textContent="جاري إرسال الصورة...";
  try{
   const dataUrl=await new Promise((resolve,reject)=>{
@@ -365,7 +401,7 @@ async function sendImage(){
    reader.readAsDataURL(file);
   });
   const r=await api("/send",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({image:dataUrl})});
-  if(!r.ok)throw new Error("تعذر إرسال الصورة");
+  if(!r.ok)throw new Error(r.status===503?"الموقع في وضع الصيانة":"تعذر إرسال الصورة");
   await refresh();
   status.textContent="تم إرسال الصورة";
  }catch(e){
@@ -376,15 +412,81 @@ async function sendImage(){
   setTimeout(()=>{status.textContent=""},2500);
  }
 }
+
 async function logout(){
  if(token){try{await api("/logout",{method:"POST"})}catch(e){}}
  token="";user="";lastId=0;
  document.getElementById("chat").classList.add("hidden");
  document.getElementById("login").classList.remove("hidden");
  document.getElementById("password").value="";
+ document.getElementById("adminPanel").classList.add("hidden");
+ document.getElementById("announcementBanner").classList.add("hidden");
 }
+
+async function refreshAdmin(){
+ if(!token || user !== "DARK") return;
+ try{
+  const r=await api("/admin/stats");
+  if(!r.ok) return;
+  const d=await r.json();
+  document.getElementById("adminStats").textContent =
+   "المتصلون: " + d.online + " | الرسائل: " + d.messages +
+   " | الصيانة: " + (d.maintenance ? "مفعلة" : "متوقفة");
+  document.getElementById("maintenanceButton").textContent =
+   d.maintenance ? "⛔ إيقاف الصيانة" : "🛠️ تشغيل الصيانة";
+ }catch(e){}
+}
+
+async function sendAnnouncement(){
+ const input=document.getElementById("announcementInput");
+ const text=input.value.trim();
+ if(!text)return;
+
+ try{
+  const r=await api("/admin/announcement",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({text})
+  });
+  if(!r.ok)throw new Error("تعذر إرسال الإعلان");
+  input.value="";
+  await refreshAnnouncement();
+  alert("تم إرسال الإعلان للطرفين");
+ }catch(e){alert(e.message||"حدث خطأ");}
+}
+
+async function refreshAnnouncement(){
+ if(!token)return;
+ try{
+  const r=await api("/announcement");
+  if(!r.ok)return;
+  const d=await r.json();
+  const box=document.getElementById("announcementBanner");
+  box.textContent=d.text?"📢 إعلان الإدارة: "+d.text:"";
+  box.classList.toggle("hidden",!d.text);
+ }catch(e){}
+}
+
+async function toggleMaintenance(){
+ if(user!=="DARK")return;
+ try{
+  const r=await api("/admin/stats");
+  if(!r.ok)throw new Error("غير مصرح");
+  const d=await r.json();
+  const result=await api("/admin/maintenance",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({enabled:!d.maintenance})
+  });
+  if(!result.ok)throw new Error("تعذر تغيير وضع الصيانة");
+  await refreshAdmin();
+ }catch(e){alert(e.message||"حدث خطأ");}
+}
+
 setInterval(refresh,1500);
 setInterval(refreshMembers,5000);
+setInterval(refreshAnnouncement,3000);
+setInterval(refreshAdmin,5000);
 </script>
 </body>
 </html>"""
@@ -420,6 +522,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             self.reply(200, PAGE, "text/html; charset=utf-8")
+
         elif self.path == "/messages":
             user = self.current_user()
             if not user:
@@ -428,6 +531,7 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 data = json.dumps(messages, ensure_ascii=False)
             self.reply(200, data)
+
         elif self.path == "/members":
             user = self.current_user()
             if not user:
@@ -444,11 +548,40 @@ class Handler(BaseHTTPRequestHandler):
                 for name in ("DARK", "SHANX")
             ]}
             self.reply(200, json.dumps(result))
+
+        elif self.path == "/admin/stats":
+            user = self.current_user()
+            if user != "DARK":
+                self.reply(403, '{"error":"admin only"}')
+                return
+            now = time.time()
+            with lock:
+                active = {
+                    s["user"] for s in sessions.values()
+                    if now - s["last_seen"] < 20
+                }
+                result = {
+                    "online": len(active),
+                    "messages": len(messages),
+                    "maintenance": maintenance
+                }
+            self.reply(200, json.dumps(result))
+
+        elif self.path == "/announcement":
+            user = self.current_user()
+            if not user:
+                self.reply(401, '{"error":"unauthorized"}')
+                return
+            with lock:
+                result = {"text": announcement}
+            self.reply(200, json.dumps(result, ensure_ascii=False))
+
         else:
             self.reply(404, '{"error":"not found"}')
 
     def do_POST(self):
-        global next_message_id
+        global next_message_id, announcement, maintenance
+
         try:
             payload = self.body()
         except Exception:
@@ -459,31 +592,50 @@ class Handler(BaseHTTPRequestHandler):
             user = str(payload.get("user", "")).upper()
             password = str(payload.get("password", ""))
             expected = DARK_PASSWORD if user == "DARK" else SHANX_PASSWORD if user == "SHANX" else ""
+
             if not expected or not hmac.compare_digest(password, expected):
                 self.reply(401, json.dumps({"error":"اسم المستخدم أو كلمة المرور غير صحيحة"}, ensure_ascii=False))
                 return
+
             token = secrets.token_urlsafe(32)
             with lock:
                 sessions[token] = {"user": user, "last_seen": time.time()}
+
             self.reply(200, json.dumps({"token": token}))
 
         elif self.path == "/send":
             user = self.current_user()
             text = str(payload.get("text", "")).strip()
             image_data = payload.get("image", "")
+
             if not user:
                 self.reply(401, '{"error":"unauthorized"}')
                 return
 
+            with lock:
+                blocked = maintenance and user != "DARK"
+
+            if blocked:
+                self.reply(503, '{"error":"maintenance"}')
+                return
+
             safe_image = ""
+
             if image_data:
                 if not isinstance(image_data, str):
                     self.reply(400, '{"error":"invalid image"}')
                     return
-                allowed_types = ("data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,")
+
+                allowed_types = (
+                    "data:image/png;base64,",
+                    "data:image/jpeg;base64,",
+                    "data:image/webp;base64,"
+                )
+
                 if not image_data.startswith(allowed_types):
                     self.reply(400, '{"error":"unsupported image type"}')
                     return
+
                 try:
                     encoded = image_data.split(",", 1)[1]
                     decoded = base64.b64decode(encoded, validate=True)
@@ -508,14 +660,50 @@ class Handler(BaseHTTPRequestHandler):
                 })
                 next_message_id += 1
                 del messages[:-500]
+
+            self.reply(200, '{"ok":true}')
+
+        elif self.path == "/admin/announcement":
+            user = self.current_user()
+
+            if user != "DARK":
+                self.reply(403, '{"error":"admin only"}')
+                return
+
+            message = str(payload.get("text", "")).strip()[:300]
+
+            if not message:
+                self.reply(400, '{"error":"empty announcement"}')
+                return
+
+            with lock:
+                announcement = message
+
+            self.reply(200, '{"ok":true}')
+
+        elif self.path == "/admin/maintenance":
+            user = self.current_user()
+
+            if user != "DARK":
+                self.reply(403, '{"error":"admin only"}')
+                return
+
+            enabled = payload.get("enabled") is True
+
+            with lock:
+                maintenance = enabled
+
             self.reply(200, '{"ok":true}')
 
         elif self.path == "/logout":
             auth = self.headers.get("Authorization", "")
             token = auth[7:] if auth.startswith("Bearer ") else ""
+
             with lock:
                 sessions.pop(token, None)
+
             self.reply(200, '{"ok":true}')
+
         else:
             self.reply(404, '{"error":"not found"}')
 
