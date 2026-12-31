@@ -1,9 +1,9 @@
 
 import os
 import json
+import time
 import secrets
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = "0.0.0.0"
@@ -15,117 +15,250 @@ ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "DARKK")
 users = {ADMIN_USER}
 sessions = {}
 notifications = {}
+messages = []
+points = {}
 lock = threading.Lock()
 
 PAGE = r'''<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DARK BREACH</title>
 <style>
 *{box-sizing:border-box}
+:root{--red:#ff1717;--dark:#080808;--panel:#111}
 body{
- margin:0;background:#050505;color:white;
- font-family:Arial,sans-serif;text-align:center;
+ margin:0;background:#050505;color:white;font-family:Arial,sans-serif;
  min-height:100vh;overflow-x:hidden
 }
 body:before{
- content:"";position:fixed;inset:0;pointer-events:none;
- background:radial-gradient(circle at center,#28000055,transparent 65%);
- z-index:-1
+ content:"";position:fixed;inset:0;z-index:-2;
+ background:
+ radial-gradient(ellipse at 50% 0%,#50000055,transparent 55%),
+ radial-gradient(ellipse at 100% 100%,#26000044,transparent 50%);
 }
-h1{color:#ff2020;letter-spacing:5px;text-shadow:0 0 20px red}
+body:after{
+ content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+ opacity:.13;
+ background-image:linear-gradient(#ff2020 1px,transparent 1px),
+ linear-gradient(90deg,#ff2020 1px,transparent 1px);
+ background-size:45px 45px;
+ mask-image:linear-gradient(transparent,black,transparent);
+}
+*{scrollbar-color:#740000 #080808}
+header{
+ position:sticky;top:0;z-index:5;background:#080808ee;
+ border-bottom:1px solid #6c0000;padding:15px;
+ display:flex;justify-content:space-between;align-items:center;
+ box-shadow:0 5px 25px #50000033
+}
+.logo{font-size:22px;font-weight:bold;color:var(--red);letter-spacing:3px}
+.status{font-size:11px;color:#aaa}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;
+ background:#ff2222;box-shadow:0 0 10px red;margin-left:6px}
+.container{width:min(1100px,94%);margin:25px auto}
 .panel{
- width:min(420px,92%);margin:70px auto;padding:30px;
- background:#101010;border:1px solid #650000;
- border-radius:15px;box-shadow:0 0 30px #50000055
+ background:linear-gradient(145deg,#151515,#090909);
+ border:1px solid #4c1010;border-radius:13px;
+ padding:20px;margin-bottom:17px;
+ box-shadow:0 0 25px #3b000022
 }
-input,button{
- width:100%;padding:14px;margin:9px 0;
- border-radius:8px;border:1px solid #5c1717;
- background:#080808;color:white;font-size:16px
+.login{width:min(420px,92%);margin:85px auto;text-align:center}
+h1,h2,h3{color:#ff2929}
+h1{letter-spacing:4px;text-shadow:0 0 20px #a00000}
+input,textarea,select{
+ width:100%;padding:13px;margin:7px 0;
+ color:white;background:#080808;border:1px solid #4d1717;
+ border-radius:7px;outline:none;font-size:15px
 }
+input:focus,textarea:focus{border-color:red;box-shadow:0 0 12px #850000}
 button{
- background:#a00000;border:0;font-weight:bold;
- cursor:pointer;transition:.2s
+ background:linear-gradient(100deg,#650000,#c00000);
+ border:1px solid #b51a1a;color:white;border-radius:7px;
+ padding:12px 16px;margin:5px;cursor:pointer;font-weight:bold;
+ transition:.2s
 }
-button:hover{background:#ed1010;box-shadow:0 0 20px red}
-.hidden{display:none}
-.red{color:#ff2424}
-.small{color:#999;font-size:12px}
-#loading{margin:50px auto;width:min(450px,90%)}
-.bar{height:13px;background:#222;border-radius:20px;overflow:hidden}
-#progress{height:100%;width:0;background:red;box-shadow:0 0 15px red}
-#percent{font-size:35px;color:red;margin:20px}
-#hacked{margin:80px auto;width:min(500px,92%)}
-#hacked h1{font-size:40px;animation:flash 1s infinite alternate}
-@keyframes flash{from{text-shadow:0 0 5px red}to{text-shadow:0 0 35px red}}
-.member{padding:12px;border-bottom:1px solid #333;text-align:right}
-#notice{color:#ff5555;margin:12px}
+button:hover{filter:brightness(1.5);box-shadow:0 0 18px #b00000}
+button:active{transform:scale(.97)}
+.full{width:100%;margin:7px 0}
+.hidden{display:none!important}
+.muted{color:#888;font-size:12px}
+.red{color:#ff2929}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+@media(max-width:650px){.grid{grid-template-columns:1fr}}
+.statrow{display:flex;gap:10px;flex-wrap:wrap}
+.stat{
+ flex:1;min-width:100px;padding:15px;background:#090909;
+ border:1px solid #4b1111;border-radius:9px;text-align:center
+}
+.stat strong{display:block;color:#ff3030;font-size:24px;margin-bottom:5px}
+.tabs{display:flex;gap:5px;overflow:auto;margin-bottom:15px}
+.tabs button{white-space:nowrap}
+.member,.chatmsg{
+ padding:12px;margin:7px 0;background:#090909;
+ border:1px solid #321010;border-radius:8px
+}
+.member{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.online{color:#32df7c}.offline{color:#777}
+.chatbox{
+ height:290px;overflow-y:auto;background:#070707;
+ border:1px solid #351010;border-radius:8px;padding:10px
+}
+.chatmsg b{color:#ff4545}
+.chatmsg small{color:#777;display:block;margin-top:5px}
+.bar{height:12px;background:#242424;border-radius:20px;overflow:hidden}
+#progress{height:100%;width:0;background:linear-gradient(90deg,#700000,red);
+ box-shadow:0 0 15px red}
+#loading{text-align:center;margin:100px auto;width:min(450px,90%)}
+#percent{font-size:42px;color:red;margin:20px}
+#hacked{text-align:center;margin:80px auto;width:min(550px,92%)}
+#hacked h1{font-size:42px;animation:glitch .3s infinite alternate}
+@keyframes glitch{
+ 0%{transform:translate(0);text-shadow:2px 0 red}
+ 100%{transform:translate(1px,-1px);text-shadow:-3px 0 #ff7777,0 0 25px red}
+}
+.scan{height:2px;background:red;box-shadow:0 0 15px red;animation:scan 2s infinite}
+@keyframes scan{0%{transform:translateX(100%)}100%{transform:translateX(-100%)}}
+.badge{
+ display:inline-block;padding:5px 9px;border:1px solid #7b1717;
+ border-radius:20px;color:#ff5555;font-size:11px;margin:3px
+}
+.notice{padding:12px;color:#ff6666;background:#220000;border-radius:7px}
+.footer{text-align:center;color:#555;font-size:11px;padding:20px}
 </style>
 </head>
 <body>
 
-<section id="login" class="panel">
-<h1>DARK BREACH</h1>
-<p class="red">SECURE ACCESS SYSTEM</p>
-<input id="username" placeholder="اسم المستخدم">
-<input id="age" type="number" min="1" max="99" placeholder="كم عمرك؟">
-<div id="adminArea" class="hidden">
-<input id="adminCode" type="password" placeholder="رمز الإدارة">
-</div>
-<button onclick="login()">دخول النظام</button>
-<p id="loginError" class="red"></p>
-<p class="small">العمر اختياري للاستخدام داخل المحاكاة فقط.</p>
+<header>
+ <div class="logo">DARK BREACH</div>
+ <div class="status"><span class="dot"></span>SYSTEM ONLINE</div>
+</header>
+
+<section id="login" class="panel login">
+ <h1>DARK BREACH</h1>
+ <p class="muted">BLACKOUT EDITION // ACCESS TERMINAL</p>
+ <div class="scan"></div>
+ <input id="username" placeholder="اسم المستخدم" maxlength="30">
+ <input id="age" type="number" min="1" max="99" placeholder="كم عمرك؟">
+ <div id="adminArea" class="hidden">
+  <input id="adminCode" type="password" placeholder="رمز الإدارة">
+ </div>
+ <button class="full" onclick="login()">دخول النظام</button>
+ <p id="loginError" class="red"></p>
+ <p class="muted">تجربة ترفيهية فقط — لا يوجد اختراق حقيقي.</p>
 </section>
 
-<section id="home" class="panel hidden">
-<h1>DARK BREACH</h1>
-<p id="welcome"></p>
-<button onclick="startExperience()">اضغط للبدء</button>
-<div id="notice"></div>
+<section id="home" class="container hidden">
+ <div class="panel">
+  <h2 id="welcome">مرحباً</h2>
+  <span id="roleBadge" class="badge">MEMBER</span>
+  <div class="statrow">
+   <div class="stat"><strong id="onlineCount">0</strong>متصل الآن</div>
+   <div class="stat"><strong id="myPoints">0</strong>نقاطك</div>
+   <div class="stat"><strong id="myRank">#-</strong>ترتيبك</div>
+  </div>
+ </div>
 
-<div id="adminPanel" class="hidden">
-<hr>
-<h2 class="red">لوحة الإدارة</h2>
-<input id="newUser" placeholder="اسم العضو الجديد">
-<button onclick="addUser()">إضافة عضو</button>
-<input id="targetUser" placeholder="اسم العضو">
-<input id="noticeText" placeholder="نص الإشعار">
-<button onclick="sendNotice()">إرسال إشعار</button>
-<h3>الأعضاء</h3>
-<div id="members"></div>
-</div>
-<button onclick="logout()">تسجيل خروج</button>
+ <div class="tabs">
+  <button onclick="showTab('dashboard')">الرئيسية</button>
+  <button onclick="showTab('chat')">الشات</button>
+  <button onclick="showTab('membersTab')">الأعضاء</button>
+  <button onclick="showTab('achievements')">الإنجازات</button>
+  <button id="adminTabButton" class="hidden" onclick="showTab('adminTab')">الإدارة</button>
+ </div>
+
+ <section id="dashboard" class="panel tab">
+  <h2>COMMAND CENTER</h2>
+  <p class="muted">مرحباً بك في مركز عمليات DARK.</p>
+  <button class="full" onclick="startExperience()">⚡ تشغيل التجربة السينمائية</button>
+  <div id="noticeArea"></div>
+  <h3>لوحة المتصدرين</h3>
+  <div id="leaderboard"></div>
+ </section>
+
+ <section id="chat" class="panel tab hidden">
+  <h2>GLOBAL CHAT</h2>
+  <div class="chatbox" id="chatbox"></div>
+  <input id="chatInput" placeholder="اكتب رسالتك..." maxlength="300"
+   onkeydown="if(event.key==='Enter')sendMessage()">
+  <button class="full" onclick="sendMessage()">إرسال الرسالة</button>
+  <p class="muted">احترم الأعضاء ولا تشارك معلوماتك الشخصية.</p>
+ </section>
+
+ <section id="membersTab" class="panel tab hidden">
+  <h2>MEMBER NETWORK</h2>
+  <div id="memberList"></div>
+ </section>
+
+ <section id="achievements" class="panel tab hidden">
+  <h2>ACHIEVEMENTS</h2>
+  <div id="achievementList"></div>
+ </section>
+
+ <section id="adminTab" class="panel tab hidden">
+  <h2>ADMIN CONTROL</h2>
+  <h3>إضافة عضو</h3>
+  <input id="newUser" placeholder="اسم العضو الجديد" maxlength="30">
+  <button class="full" onclick="addUser()">إضافة عضو</button>
+  <h3>إرسال إشعار</h3>
+  <input id="targetUser" placeholder="اسم العضو">
+  <input id="noticeText" placeholder="نص الإشعار" maxlength="200">
+  <button class="full" onclick="sendNotice()">إرسال الإشعار</button>
+  <h3>إدارة الأعضاء</h3>
+  <div id="adminMembers"></div>
+ </section>
+
+ <button class="full" onclick="logout()">تسجيل خروج</button>
 </section>
 
 <section id="loading" class="hidden">
-<h1>DARK BREACH</h1>
-<p id="status">جاري تهيئة التجربة...</p>
-<div id="percent">0%</div>
-<div class="bar"><div id="progress"></div></div>
+ <h1>DARK BREACH</h1>
+ <p id="status">جاري تهيئة النظام...</p>
+ <div id="percent">0%</div>
+ <div class="bar"><div id="progress"></div></div>
+ <p class="muted">BLACKOUT PROTOCOL</p>
 </section>
 
 <section id="hacked" class="hidden">
-<h1>تم تهكيرك!</h1>
-<h2 class="red">تم جمع معلوماتك!</h2>
-<p id="collected"></p>
-<p class="small">هذه محاكاة تمثيلية. لم يتم اختراق جهازك أو جمع بياناتك سراً.</p>
-<button onclick="backHome()">العودة</button>
+ <h1>تم تهكيرك!</h1>
+ <h2>ACCESS SIMULATION COMPLETE</h2>
+ <div class="scan"></div>
+ <p id="collected"></p>
+ <p class="muted">هذه محاكاة تمثيلية. لم يتم اختراق جهازك أو سرقة بياناتك.</p>
+ <button onclick="backHome()">العودة للنظام</button>
 </section>
+
+<div class="footer">DARK BREACH // BLACKOUT EDITION</div>
 
 <script>
 let token="";
 let myName="";
 let myAge="";
 let isAdmin=false;
-let timer=null;
+let lastChatCount=0;
+let currentTab="dashboard";
+let audioContext=null;
+let pollTimer=null;
 
-document.getElementById("username").addEventListener("input",()=>{
- const show=document.getElementById("username").value.trim()==="DARK1";
- document.getElementById("adminArea").classList.toggle("hidden",!show);
+const $=id=>document.getElementById(id);
+
+$("username").addEventListener("input",()=>{
+ $("adminArea").classList.toggle("hidden",$("username").value.trim()!=="DARK1");
 });
+
+function sound(freq=600,duration=.12){
+ try{
+  audioContext=audioContext||new(window.AudioContext||window.webkitAudioContext)();
+  const osc=audioContext.createOscillator();
+  const gain=audioContext.createGain();
+  osc.connect(gain);gain.connect(audioContext.destination);
+  osc.frequency.value=freq;osc.type="sine";
+  gain.gain.setValueAtTime(.06,audioContext.currentTime);
+  gain.gain.exponentialRampToValueAtTime(.001,audioContext.currentTime+duration);
+  osc.start();osc.stop(audioContext.currentTime+duration);
+ }catch(e){}
+}
 
 async function api(path,data={}){
  const r=await fetch(path,{
@@ -137,117 +270,194 @@ async function api(path,data={}){
 }
 
 async function login(){
- const username=document.getElementById("username").value.trim();
- const age=document.getElementById("age").value;
- const password=document.getElementById("adminCode").value;
-
+ const username=$("username").value.trim();
+ const age=$("age").value;
+ const password=$("adminCode").value;
  if(!username||!age){
-  document.getElementById("loginError").textContent="أدخل اسمك وعمرك أولاً";
+  $("loginError").textContent="أدخل اسم المستخدم والعمر";
   return;
  }
-
- const result=await api("/api/login",{username,age,password});
- if(!result.ok){
-  document.getElementById("loginError").textContent=result.error||"تعذر الدخول";
-  return;
- }
-
- token=result.token;
- myName=username;
- myAge=age;
- isAdmin=result.admin;
-
- document.getElementById("login").classList.add("hidden");
- document.getElementById("home").classList.remove("hidden");
- document.getElementById("welcome").textContent="أهلاً بك في DARK BREACH: "+myName;
- document.getElementById("adminPanel").classList.toggle("hidden",!isAdmin);
-
- ping();
- if(isAdmin)loadMembers();
+ const r=await api("/api/login",{username,age,password});
+ if(!r.ok){$("loginError").textContent=r.error||"فشل الدخول";return}
+ token=r.token;myName=username;myAge=age;isAdmin=r.admin;
+ $("login").classList.add("hidden");
+ $("home").classList.remove("hidden");
+ $("welcome").textContent="مرحباً "+myName;
+ $("roleBadge").textContent=isAdmin?"OWNER":"MEMBER";
+ $("adminTabButton").classList.toggle("hidden",!isAdmin);
+ sound(800);
+ refresh();
+ poll();
 }
 
-async function ping(){
- if(!token)return;
+function showTab(id){
+ currentTab=id;
+ document.querySelectorAll(".tab").forEach(x=>x.classList.add("hidden"));
+ $(id).classList.remove("hidden");
+ sound(450);
+ if(id==="chat")loadChat();
+ if(id==="membersTab")loadMembers();
+ if(id==="achievements")loadAchievements();
+ if(id==="adminTab"&&isAdmin)loadAdminMembers();
+}
+
+async function refresh(){
  const r=await api("/api/ping");
- if(r.notices&&r.notices.length){
-  document.getElementById("notice").textContent=r.notices.join(" | ");
+ if(!r.ok)return;
+ $("onlineCount").textContent=r.online;
+ $("myPoints").textContent=r.points;
+ $("myRank").textContent=r.rank;
+ $("noticeArea").innerHTML="";
+ (r.notices||[]).forEach(n=>{
+  const d=document.createElement("div");d.className="notice";d.textContent="🔔 "+n;
+  $("noticeArea").appendChild(d);sound(900);
+ });
+ $("leaderboard").innerHTML="";
+ (r.leaderboard||[]).forEach((m,i)=>{
+  const d=document.createElement("div");d.className="member";
+  d.textContent=(i+1)+". "+m.name+" — "+m.points+" نقطة";
+  $("leaderboard").appendChild(d);
+ });
+}
+
+async function poll(){
+ if(!token)return;
+ await refresh();
+ if(currentTab==="chat")await loadChat();
+ if(currentTab==="membersTab")await loadMembers();
+ if(currentTab==="adminTab"&&isAdmin)await loadAdminMembers();
+ pollTimer=setTimeout(poll,4000);
+}
+
+async function loadChat(){
+ const r=await api("/api/chat");
+ if(!r.ok)return;
+ if(r.messages.length!==lastChatCount){
+  $("chatbox").innerHTML="";
+  r.messages.forEach(m=>{
+   const d=document.createElement("div");d.className="chatmsg";
+   const b=document.createElement("b");b.textContent=m.name;
+   const t=document.createElement("div");t.textContent=m.text;
+   const s=document.createElement("small");s.textContent=m.time;
+   d.append(b,t,s);$("chatbox").appendChild(d);
+  });
+  $("chatbox").scrollTop=$("chatbox").scrollHeight;
+  if(lastChatCount&&r.messages.length>lastChatCount)sound(700);
+  lastChatCount=r.messages.length;
  }
- setTimeout(ping,5000);
+}
+
+async function sendMessage(){
+ const text=$("chatInput").value.trim();
+ if(!text)return;
+ const r=await api("/api/chat_send",{text});
+ if(r.ok){$("chatInput").value="";await loadChat();sound(650)}
 }
 
 async function loadMembers(){
- if(!isAdmin)return;
  const r=await api("/api/members");
- if(r.ok){
-  document.getElementById("members").innerHTML="";
-  r.members.forEach(m=>{
-   const div=document.createElement("div");
-   div.className="member";
-   div.textContent=m.name+" — "+(m.online?"متصل":"غير متصل");
-   const b=document.createElement("button");
-   b.textContent="حذف العضو";
-   b.onclick=()=>removeUser(m.name);
-   div.appendChild(b);
-   document.getElementById("members").appendChild(div);
-  });
- }
- setTimeout(loadMembers,5000);
+ if(!r.ok)return;
+ $("memberList").innerHTML="";
+ r.members.forEach(m=>{
+  const d=document.createElement("div");d.className="member";
+  const left=document.createElement("span");left.textContent=m.name;
+  const right=document.createElement("span");
+  right.className=m.online?"online":"offline";
+  right.textContent=m.online?"● Online":"● Offline";
+  d.append(left,right);$("memberList").appendChild(d);
+ });
+}
+
+async function loadAdminMembers(){
+ const r=await api("/api/members");
+ if(!r.ok)return;
+ $("adminMembers").innerHTML="";
+ r.members.forEach(m=>{
+  const d=document.createElement("div");d.className="member";
+  const t=document.createElement("span");
+  t.textContent=m.name+" — "+(m.online?"متصل":"غير متصل");
+  d.appendChild(t);
+  if(m.name!=="DARK1"){
+   const b=document.createElement("button");b.textContent="حذف";
+   b.onclick=()=>removeUser(m.name);d.appendChild(b);
+  }
+  $("adminMembers").appendChild(d);
+ });
 }
 
 async function addUser(){
- const name=document.getElementById("newUser").value.trim();
+ const name=$("newUser").value.trim();
  if(!name)return;
  const r=await api("/api/add",{name});
  alert(r.ok?"تمت إضافة العضو":"تعذر إضافة العضو");
- document.getElementById("newUser").value="";
+ $("newUser").value="";
+ loadAdminMembers();
 }
 
 async function removeUser(name){
- if(!confirm("حذف العضو "+name+"؟"))return;
+ if(!confirm("هل تريد حذف "+name+"؟"))return;
  const r=await api("/api/remove",{name});
- if(r.ok)loadMembers();
+ if(r.ok)loadAdminMembers();
 }
 
 async function sendNotice(){
- const name=document.getElementById("targetUser").value.trim();
- const message=document.getElementById("noticeText").value.trim();
+ const name=$("targetUser").value.trim();
+ const message=$("noticeText").value.trim();
  if(!name||!message)return;
  const r=await api("/api/notify",{name,message});
  alert(r.ok?"تم إرسال الإشعار":"تعذر الإرسال");
 }
 
+function loadAchievements(){
+ const r=[
+  ["FIRST ACCESS","أول دخول للنظام",true],
+  ["CHAT MEMBER","شارك في الشات",lastChatCount>0],
+  ["ACTIVE USER","نشاط داخل الموقع",true],
+  ["BLACKOUT","شاهد التجربة السينمائية",true]
+ ];
+ $("achievementList").innerHTML="";
+ r.forEach(a=>{
+  const d=document.createElement("div");d.className="member";
+  d.textContent=(a[2]?"🏆 ":"🔒 ")+a[0]+" — "+a[1];
+  $("achievementList").appendChild(d);
+ });
+}
+
 function startExperience(){
- document.getElementById("home").classList.add("hidden");
- document.getElementById("loading").classList.remove("hidden");
+ $("home").classList.add("hidden");
+ $("loading").classList.remove("hidden");
+ sound(180,.4);
  let p=0;
  const statuses=[
-  "جاري تهيئة النظام...",
-  "جاري فحص المحاكاة...",
-  "جاري تجهيز الشاشة...",
-  "اكتملت العملية..."
+  "تهيئة النظام...",
+  "فحص واجهة المحاكاة...",
+  "تحميل البروتوكولات...",
+  "تجهيز العرض النهائي..."
  ];
- timer=setInterval(()=>{
+ const timer=setInterval(()=>{
   p+=2;
-  document.getElementById("progress").style.width=p+"%";
-  document.getElementById("percent").textContent=p+"%";
-  document.getElementById("status").textContent=statuses[Math.min(3,Math.floor(p/26))];
+  $("progress").style.width=p+"%";
+  $("percent").textContent=p+"%";
+  $("status").textContent=statuses[Math.min(3,Math.floor(p/26))];
   if(p>=100){
    clearInterval(timer);
-   document.getElementById("loading").classList.add("hidden");
-   document.getElementById("hacked").classList.remove("hidden");
-   document.getElementById("collected").textContent="الاسم: "+myName+" | العمر: "+myAge;
+   $("loading").classList.add("hidden");
+   $("hacked").classList.remove("hidden");
+   $("collected").textContent="الاسم: "+myName+" | العمر: "+myAge;
+   sound(1000,.3);
   }
- },90);
+ },70);
 }
 
 function backHome(){
- document.getElementById("hacked").classList.add("hidden");
- document.getElementById("home").classList.remove("hidden");
+ $("hacked").classList.add("hidden");
+ $("home").classList.remove("hidden");
 }
 
 async function logout(){
  if(token)await api("/api/logout");
  token="";
+ if(pollTimer)clearTimeout(pollTimer);
  location.reload();
 }
 </script>
@@ -255,14 +465,26 @@ async function logout(){
 </html>
 '''
 
-def reply(handler, data, status=200):
-    raw = json.dumps(data, ensure_ascii=False).encode()
-    handler.send_response(status)
-    handler.send_header("Content-Type", "application/json; charset=utf-8")
-    handler.send_header("Content-Length", str(len(raw)))
-    handler.send_header("Cache-Control", "no-store")
-    handler.end_headers()
-    handler.wfile.write(raw)
+def send_json(h, data, status=200):
+    raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+    h.send_response(status)
+    h.send_header("Content-Type", "application/json; charset=utf-8")
+    h.send_header("Content-Length", str(len(raw)))
+    h.send_header("Cache-Control", "no-store")
+    h.end_headers()
+    h.wfile.write(raw)
+
+def get_user(h):
+    token = h.headers.get("X-Session", "")
+    with lock:
+        s = sessions.get(token)
+        if s:
+            s["last"] = time.time()
+        return s
+
+def online_count():
+    now = time.time()
+    return sum(1 for s in sessions.values() if now-s["last"] < 18)
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -288,11 +510,6 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
-    def session(self):
-        token = self.headers.get("X-Session", "")
-        with lock:
-            return sessions.get(token)
-
     def do_POST(self):
         data = self.read_data()
         path = self.path
@@ -302,19 +519,19 @@ class Handler(BaseHTTPRequestHandler):
             age = str(data.get("age", "")).strip()
             password = str(data.get("password", ""))
 
-            if not name or not age.isdigit() or not 1 <= int(age) <= 99:
-                reply(self, {"ok": False, "error": "الاسم أو العمر غير صحيح"})
+            if not name or len(name) > 30 or not age.isdigit() or not 1 <= int(age) <= 99:
+                send_json(self, {"ok": False, "error": "الاسم أو العمر غير صحيح"})
                 return
 
             if name == ADMIN_USER:
                 if not secrets.compare_digest(password, ADMIN_PASSWORD):
-                    reply(self, {"ok": False, "error": "رمز الإدارة غير صحيح"})
+                    send_json(self, {"ok": False, "error": "رمز الإدارة غير صحيح"})
                     return
                 admin = True
             else:
                 with lock:
                     if name not in users:
-                        reply(self, {"ok": False, "error": "هذا الاسم غير مسجل"})
+                        send_json(self, {"ok": False, "error": "هذا الاسم غير مسجل من الإدارة"})
                         return
                 admin = False
 
@@ -326,81 +543,124 @@ class Handler(BaseHTTPRequestHandler):
                     "admin": admin,
                     "last": time.time()
                 }
-            reply(self, {"ok": True, "token": token, "admin": admin})
+                points.setdefault(name, 0)
+
+            send_json(self, {"ok": True, "token": token, "admin": admin})
             return
 
-        s = self.session()
+        s = get_user(self)
         if not s:
-            reply(self, {"ok": False, "error": "انتهت الجلسة"})
+            send_json(self, {"ok": False, "error": "انتهت الجلسة"})
             return
+
+        name = s["name"]
 
         if path == "/api/ping":
             with lock:
-                s["last"] = time.time()
-                notices = notifications.pop(s["name"], [])
-            reply(self, {"ok": True, "notices": notices})
+                notices = notifications.pop(name, [])
+                ranking = sorted(points.items(), key=lambda x: x[1], reverse=True)
+                rank = next((i+1 for i, item in enumerate(ranking) if item[0] == name), 0)
+                result = {
+                    "ok": True,
+                    "notices": notices,
+                    "online": online_count(),
+                    "points": points.get(name, 0),
+                    "rank": "#" + str(rank) if rank else "#-",
+                    "leaderboard": [
+                        {"name": n, "points": p} for n, p in ranking[:10]
+                    ]
+                }
+            send_json(self, result)
             return
 
         if path == "/api/logout":
             token = self.headers.get("X-Session", "")
             with lock:
                 sessions.pop(token, None)
-            reply(self, {"ok": True})
+            send_json(self, {"ok": True})
             return
 
-        if not s["admin"]:
-            reply(self, {"ok": False, "error": "غير مصرح"})
+        if path == "/api/chat":
+            with lock:
+                result = list(messages[-60:])
+            send_json(self, {"ok": True, "messages": result})
+            return
+
+        if path == "/api/chat_send":
+            text = str(data.get("text", "")).strip()
+            if not text:
+                send_json(self, {"ok": False})
+                return
+            text = text[:300]
+            with lock:
+                messages.append({
+                    "name": name,
+                    "text": text,
+                    "time": time.strftime("%H:%M:%S")
+                })
+                points[name] = points.get(name, 0) + 1
+                if len(messages) > 150:
+                    del messages[:-150]
+            send_json(self, {"ok": True})
             return
 
         if path == "/api/members":
             with lock:
                 now = time.time()
                 result = [
-                    {"name": name, "online": any(
-                        x["name"] == name and now - x["last"] < 18
-                        for x in sessions.values()
-                    )}
-                    for name in users
+                    {
+                        "name": n,
+                        "online": any(
+                            x["name"] == n and now-x["last"] < 18
+                            for x in sessions.values()
+                        )
+                    } for n in sorted(users)
                 ]
-            reply(self, {"ok": True, "members": result})
+            send_json(self, {"ok": True, "members": result})
+            return
+
+        if not s["admin"]:
+            send_json(self, {"ok": False, "error": "غير مصرح"})
             return
 
         if path == "/api/add":
-            name = str(data.get("name", "")).strip()
-            if not name or len(name) > 30 or name == ADMIN_USER:
-                reply(self, {"ok": False})
+            new_name = str(data.get("name", "")).strip()
+            if not new_name or len(new_name) > 30 or new_name == ADMIN_USER:
+                send_json(self, {"ok": False})
                 return
             with lock:
-                users.add(name)
-            reply(self, {"ok": True})
+                users.add(new_name)
+                points.setdefault(new_name, 0)
+            send_json(self, {"ok": True})
             return
 
         if path == "/api/remove":
-            name = str(data.get("name", "")).strip()
-            if name == ADMIN_USER:
-                reply(self, {"ok": False})
+            target = str(data.get("name", "")).strip()
+            if target == ADMIN_USER:
+                send_json(self, {"ok": False})
                 return
             with lock:
-                users.discard(name)
-                for token, item in list(sessions.items()):
-                    if item["name"] == name:
-                        del sessions[token]
-            reply(self, {"ok": True})
+                users.discard(target)
+                for tok, item in list(sessions.items()):
+                    if item["name"] == target:
+                        del sessions[tok]
+                notifications.pop(target, None)
+            send_json(self, {"ok": True})
             return
 
         if path == "/api/notify":
-            name = str(data.get("name", "")).strip()
-            message = str(data.get("message", "")).strip()
+            target = str(data.get("name", "")).strip()
+            message = str(data.get("message", "")).strip()[:200]
             with lock:
-                if name not in users or not message:
-                    reply(self, {"ok": False})
+                if target not in users or not message:
+                    send_json(self, {"ok": False})
                     return
-                notifications.setdefault(name, []).append(message[:200])
-            reply(self, {"ok": True})
+                notifications.setdefault(target, []).append(message)
+            send_json(self, {"ok": True})
             return
 
-        reply(self, {"ok": False}, 404)
+        send_json(self, {"ok": False}, 404)
 
 server = ThreadingHTTPServer((HOST, PORT), Handler)
-print("DARK BREACH running on port", PORT)
+print("DARK BREACH BLACKOUT running on port", PORT)
 server.serve_forever()
