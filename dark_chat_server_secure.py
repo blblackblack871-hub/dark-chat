@@ -43,13 +43,35 @@ body:before{
 @keyframes pulse{50%{text-shadow:0 0 35px #c084fc,0 0 70px #9333ea}}
 @keyframes appear{from{opacity:0;transform:translateY(15px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes glow{50%{box-shadow:0 0 35px #a855f755}}
+
 header{
  position:sticky;top:0;z-index:5;padding:17px 5%;
  display:flex;justify-content:space-between;align-items:center;
  background:#0b0814dd;backdrop-filter:blur(15px);
  border-bottom:1px solid #a855f744
 }
-.logo{font-size:29px;font-weight:900;letter-spacing:5px;color:#d8a5ff;animation:pulse 3s infinite}
+.logo{
+ position:relative;display:inline-flex;align-items:center;gap:9px;
+ font-size:29px;font-weight:900;letter-spacing:5px;color:#e9c7ff;
+ text-shadow:0 0 10px #c084fc,0 0 24px #9333ea;
+ animation:logoPulse 2.8s ease-in-out infinite
+}
+.logo:before{
+ content:"D";display:grid;place-items:center;width:38px;height:38px;
+ border:1px solid #d8a5ff;border-radius:11px;
+ background:linear-gradient(145deg,#542078,#170d25);
+ box-shadow:0 0 12px #a855f7aa,inset 0 0 12px #a855f744;
+ letter-spacing:0;font-size:23px;
+ animation:emblemGlow 2.8s ease-in-out infinite
+}
+@keyframes logoPulse{
+ 0%,100%{text-shadow:0 0 8px #c084fc,0 0 18px #9333ea}
+ 50%{text-shadow:0 0 15px #e9c7ff,0 0 35px #a855f7,0 0 55px #7e22ce}
+}
+@keyframes emblemGlow{
+ 0%,100%{box-shadow:0 0 10px #a855f788,inset 0 0 8px #a855f733;transform:scale(1)}
+ 50%{box-shadow:0 0 22px #c084fcbb,inset 0 0 15px #a855f766;transform:scale(1.04)}
+}
 header span{font-size:12px;color:#bda6d3}
 main{max-width:1100px;margin:35px auto;padding:15px}
 .panel{
@@ -112,8 +134,25 @@ button:hover{transform:translateY(-2px);box-shadow:0 0 20px #a855f777}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px}
 .secondary{background:#21182d}
 #typing{font-size:11px;color:#b88add;min-height:18px}
-.login-logo{text-align:center;font-size:48px;font-weight:900;color:#d8a5ff;letter-spacing:8px;animation:pulse 3s infinite}
+
+.login-logo{
+ position:relative;display:flex;align-items:center;justify-content:center;gap:13px;
+ text-align:center;font-size:48px;font-weight:900;color:#e9c7ff;letter-spacing:8px;
+ text-shadow:0 0 12px #c084fc,0 0 30px #9333ea;
+ animation:logoPulse 2.8s ease-in-out infinite
+}
+.login-logo:before{
+ content:"D";display:grid;place-items:center;width:58px;height:58px;
+ border:1px solid #d8a5ff;border-radius:16px;letter-spacing:0;font-size:34px;
+ background:linear-gradient(145deg,#542078,#170d25);
+ box-shadow:0 0 18px #a855f7aa,inset 0 0 15px #a855f744;
+ animation:emblemGlow 2.8s ease-in-out infinite
+}
 footer{text-align:center;color:#685c77;font-size:10px;margin:24px}
+
+@media(prefers-reduced-motion:reduce){
+ *,*:before,*:after{animation:none!important;transition:none!important}
+}
 @media(max-width:700px){
  .layout{grid-template-columns:1fr}
  .members{order:2}
